@@ -1,24 +1,19 @@
 name: Build unsigned IPA
 
-# 在 GitHub 提供的 macOS 云端机器上编译并产出未签名 ipa，
-# 下载后用 Sideloadly / AltStore / Feather 用自己的 Apple ID 自签安装。
-# 使用方式：把本 LeafRead 目录作为仓库根目录推送（.github 需位于仓库根目录），
-# 无需配置任何 Secret；在 Actions 页手动触发，或推送到 main 自动运行。
+# 云端 macOS 编译并产出未签名 ipa，自动发布到 Release，用户可直接下载并用 Sideloadly / AltStore 自签安装。
+# 使用方式：把本 LeafRead 目录作为仓库根目录推送（.github 需在仓库根目录）。
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - "LeafRead/**"
-      - "project.yml"
-      - "scripts/**"
-      - ".github/workflows/ios-build.yml"
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    # 需要 Xcode 26（Swift 6.2）才能启用 Liquid Glass；若仓库所在账户没有 macos-26 runner，
-    # 把这里改成 macos-15 即可，GlassCompat.swift 会自动降级为毛玻璃回退方案。
+    # 需要 Xcode 26（Swift 6.2）才能启用 Liquid Glass；若没有该 runner，改成 macos-15 即可自动降级。
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -34,6 +29,9 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Generate app icon
+        run: python3 scripts/make_icon.py
+
       - name: Generate Xcode project
         run: xcodegen generate
 
@@ -45,7 +43,7 @@ jobs:
             -archivePath build/LeafRead.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
-            archive
+            archive 2>&1 | tee build.log
 
       - name: Package unsigned IPA
         run: |
@@ -57,9 +55,37 @@ jobs:
           zip -qry ../LeafRead-unsigned.ipa Payload
           ls -lh ../LeafRead-unsigned.ipa
 
-      - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: LeafRead-unsigned-ipa
-          path: build/LeafRead-unsigned.ipa
-          if-no-files-found: error
+      - name: Publish IPA to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "build-${GITHUB_RUN_NUMBER}" build/LeafRead-unsigned.ipa \
+            --title "叶读 试用版 build ${GITHUB_RUN_NUMBER}" \
+            --notes "未签名 ipa。下载后用 Sideloadly / AltStore / Feather 以你的 Apple ID 自签安装；免费账号 7 天有效。" \
+            --target "$GITHUB_SHA"
+
+      - name: Report build status
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "# 构建状态"
+            echo
+            echo "- 状态: $JOB_STATUS"
+            echo "- 运行: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- 时间: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+            if [ "$JOB_STATUS" != "success" ]; then
+              echo
+              echo "## 日志末尾"
+              echo '```'
+              tail -n 100 build.log 2>/dev/null || true
+              echo '```'
+            fi
+          } > BUILD_STATUS.md
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f BUILD_STATUS.md
+          git commit -m "Update build status" || true
+          git push || true
