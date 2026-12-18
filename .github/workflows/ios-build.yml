@@ -1,0 +1,65 @@
+name: Build unsigned IPA
+
+# 在 GitHub 提供的 macOS 云端机器上编译并产出未签名 ipa，
+# 下载后用 Sideloadly / AltStore / Feather 用自己的 Apple ID 自签安装。
+# 使用方式：把本 LeafRead 目录作为仓库根目录推送（.github 需位于仓库根目录），
+# 无需配置任何 Secret；在 Actions 页手动触发，或推送到 main 自动运行。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "LeafRead/**"
+      - "project.yml"
+      - "scripts/**"
+      - ".github/workflows/ios-build.yml"
+
+jobs:
+  build:
+    # 需要 Xcode 26（Swift 6.2）才能启用 Liquid Glass；若仓库所在账户没有 macos-26 runner，
+    # 把这里改成 macos-15 即可，GlassCompat.swift 会自动降级为毛玻璃回退方案。
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: |
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned archive
+        run: |
+          set -o pipefail
+          xcodebuild -project LeafRead.xcodeproj -scheme LeafRead -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/LeafRead.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
+            archive
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/LeafRead.xcarchive/Products/Applications/LeafRead.app"
+          test -d "$APP_PATH"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          cd build/ipa
+          zip -qry ../LeafRead-unsigned.ipa Payload
+          ls -lh ../LeafRead-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LeafRead-unsigned-ipa
+          path: build/LeafRead-unsigned.ipa
+          if-no-files-found: error
