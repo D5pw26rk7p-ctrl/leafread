@@ -27,7 +27,16 @@ jobs:
           xcodebuild -version
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          set -e
+          curl -fL --retry 3 --connect-timeout 20 \
+            -o /tmp/xcodegen.zip \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q -o /tmp/xcodegen.zip -d /tmp/xcodegen-bin
+          XCODEGEN_BIN="$(find /tmp/xcodegen-bin -type f -name xcodegen -perm +111 | head -n 1)"
+          test -n "$XCODEGEN_BIN"
+          sudo install -m 755 "$XCODEGEN_BIN" /usr/local/bin/xcodegen
+          xcodegen --version
 
       - name: Generate app icon
         run: python3 scripts/make_icon.py
