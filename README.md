@@ -85,8 +85,10 @@ chmod +x scripts/build.sh
 
 1. 把本 `LeafRead` 目录作为仓库根目录推送到 GitHub（`.github` 必须在仓库根目录）；
 2. 打开仓库 **Actions → Build unsigned IPA → Run workflow**（推送到 `main` 也会自动触发）；
-3. 等待约几分钟，在运行记录的 **Artifacts** 里下载 `LeafRead-unsigned-ipa`；
+3. 等待约几分钟，构建成功后会自动创建 Release，在仓库首页右侧 **Releases** 里下载 `LeafRead-unsigned.ipa`（也可在 Actions 产物的 Artifacts 中下载）；
 4. 用 Sideloadly / AltStore / Feather 选择该 ipa，输入你的 Apple ID 完成自签安装。
+
+> 云端构建会用 `scripts/make_icon.py` 自动生成一张原创叶形图标，因此仓库里不需要提交二进制图标；本地工程仍保留 `AppIcon-1024.png`，两者视觉风格一致。构建状态会写回仓库根目录的 `BUILD_STATUS.md`，失败时里面会附带编译日志末尾，便于快速定位问题。
 
 工作流默认使用 `macos-26`（自带 Xcode 26，可启用液态玻璃）；如果账号下没有该 runner，把 `runs-on` 改为 `macos-15` 即可，代码会自动降级编译。云端构建不需要配置任何 Secret。
 
