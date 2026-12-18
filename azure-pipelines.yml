@@ -1,0 +1,61 @@
+# Azure DevOps 云端构建：产出未签名 ipa 供 Sideloadly / AltStore 自签安装
+# 使用 macOS-latest 镜像；若该镜像的 Xcode 低于 26，GlassCompat.swift 会自动降级为毛玻璃。
+
+trigger:
+  - main
+
+pool:
+  vmImage: 'macOS-latest'
+
+steps:
+  - checkout: self
+    clean: true
+
+  - script: |
+      xcodebuild -version
+      sw_vers
+    displayName: Show toolchain
+
+  - script: brew install xcodegen
+    displayName: Install XcodeGen
+
+  - script: python3 scripts/make_icon.py
+    displayName: Generate app icon
+
+  - script: xcodegen generate
+    displayName: Generate Xcode project
+
+  - script: |
+      set -o pipefail
+      xcodebuild -project LeafRead.xcodeproj -scheme LeafRead -configuration Release \
+        -destination 'generic/platform=iOS' \
+        -archivePath build/LeafRead.xcarchive \
+        CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+        CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
+        archive 2>&1 | tee build.log
+    displayName: Build unsigned archive
+
+  - script: |
+      APP_PATH="build/LeafRead.xcarchive/Products/Applications/LeafRead.app"
+      test -d "$APP_PATH"
+      mkdir -p build/ipa/Payload
+      cp -R "$APP_PATH" build/ipa/Payload/
+      cd build/ipa
+      zip -qry ../LeafRead-unsigned.ipa Payload
+      ls -lh ../LeafRead-unsigned.ipa
+    displayName: Package unsigned IPA
+
+  - task: PublishBuildArtifacts@1
+    displayName: Publish IPA artifact
+    inputs:
+      pathToPublish: 'build/LeafRead-unsigned.ipa'
+      artifactName: 'LeafRead-unsigned'
+      publishLocation: 'Container'
+
+  - task: PublishBuildArtifacts@1
+    displayName: Publish build log on failure
+    condition: and(failed(), exists('build.log'))
+    inputs:
+      pathToPublish: 'build.log'
+      artifactName: 'build-log'
+      publishLocation: 'Container'
